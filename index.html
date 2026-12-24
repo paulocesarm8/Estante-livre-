@@ -38,7 +38,7 @@ async function go(tela){
  if(tela=='loja'){
   const {data,error}=await db.from('livros').select('*,autores(nome)').order('criado_em',{ascending:false});
   if(error)return say('Erro: '+error.message);
-  v.innerHTML=data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
+  v.innerHTML=data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
   return;
  }
  if(!user){
@@ -78,6 +78,19 @@ async function trocarCapa(id,f){
  if(!f)return;say('Enviando capa…');
  try{const {error}=await db.from('livros').update({capa_url:await enviarCapa(f)}).eq('id',id);if(error)throw error;await go('loja');say('Capa salva.')}
  catch(e){say('Erro: '+e.message)}
+}
+async function editar(id){
+ const {data:l,error}=await db.from('livros').select('titulo,sinopse,preco').eq('id',id).single();
+ if(error)return say('Erro: '+error.message);
+ say('');
+ $('v').innerHTML=`<div class="box"><h2>Editar: ${esc(l.titulo)}</h2><label>Sinopse<textarea id="es" rows="6">${esc(l.sinopse)}</textarea></label>${campo('ep','Preço (R$)',`type="number" min="1" step="0.01" value="${Number(l.preco)}"`)}<button onclick="salvarEdicao('${id}')">Salvar</button><button onclick="go('loja')">Cancelar</button></div>`;
+ scrollTo(0,0);
+}
+async function salvarEdicao(id){
+ const preco=+$('ep').value;if(preco<1)return say('O preço mínimo é R$ 1.');
+ const {error}=await db.from('livros').update({sinopse:$('es').value.trim(),preco}).eq('id',id);
+ if(error)return say('Erro: '+error.message);
+ await go('loja');say('Livro atualizado.');
 }
 async function apagar(id){
  if(!confirm('Apagar este livro da Loja?'))return;
