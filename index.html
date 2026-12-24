@@ -15,6 +15,7 @@ button{background:var(--acc);color:var(--on);cursor:pointer}
 nav{display:flex;gap:6px}
 .box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
 input[type=checkbox]{width:auto}
+.capa{display:block;max-width:180px;width:100%;margin:0 0 10px;border-radius:6px}
 </style>
 </head>
 <body>
@@ -37,7 +38,7 @@ async function go(tela){
  if(tela=='loja'){
   const {data,error}=await db.from('livros').select('*,autores(nome)').order('criado_em',{ascending:false});
   if(error)return say('Erro: '+error.message);
-  v.innerHTML=data.map(l=>`<div class="box"><h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p></div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
+  v.innerHTML=data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
   return;
  }
  if(!user){
@@ -51,7 +52,7 @@ async function go(tela){
   $('nome').value=a?.nome||'';$('cidade').value=a?.cidade_estado||'';$('bio').value=a?.biografia||'';$('rede').value=a?.rede_social||'';
   return;
  }
- v.innerHTML=`<div class="box"><h2>Publicar de graça</h2>${campo('titulo','Título')}${campo('genero','Gênero')}<label>Sinopse<textarea id="sinopse" rows="4"></textarea></label>${campo('preco','Preço (R$)','type="number" min="1" step="0.01"')}${campo('arq','Arquivo PDF ou EPUB, até 20 MB','type="file" accept=".pdf,.epub"')}<p>Nas vendas pelo app: 75% para o autor e 25% para o app.</p><label><input type="checkbox" id="direitos"> Tenho os direitos desta obra</label><button id="bt" onclick="publicar()">Publicar</button></div>`;
+ v.innerHTML=`<div class="box"><h2>Publicar de graça</h2>${campo('titulo','Título')}${campo('genero','Gênero')}<label>Sinopse<textarea id="sinopse" rows="4"></textarea></label>${campo('preco','Preço (R$)','type="number" min="1" step="0.01"')}${campo('arq','Arquivo PDF ou EPUB, até 20 MB','type="file" accept=".pdf,.epub"')}${campo('capa','Imagem da capa (JPG ou PNG, até 5 MB)','type="file" accept="image/jpeg,image/png,image/webp"')}<p>Nas vendas pelo app: 75% para o autor e 25% para o app.</p><label><input type="checkbox" id="direitos"> Tenho os direitos desta obra</label><button id="bt" onclick="publicar()">Publicar</button></div>`;
 }
 const cred=()=>({email:$('email').value.trim(),password:$('senha').value});
 async function entrar(){const {error}=await db.auth.signInWithPassword(cred());error?say('Não entrou: '+error.message):go('conta')}
@@ -64,6 +65,26 @@ async function perfil(){
  const {data:{user}}=await db.auth.getUser();
  const {error}=await db.from('autores').upsert({id:user.id,nome,cidade_estado:$('cidade').value,biografia:$('bio').value,rede_social:$('rede').value});
  say(error?'Erro: '+error.message:'Perfil salvo. Agora você pode publicar.')}
+async function enviarCapa(f){
+ const tipos={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+ if(!tipos[f.type]||f.size>5*1024*1024)throw new Error('A capa deve ser JPG ou PNG, com até 5 MB.');
+ const {data:{user}}=await db.auth.getUser();
+ const caminho=`${user.id}/${Date.now()}.${tipos[f.type]}`;
+ const {error}=await db.storage.from('capas').upload(caminho,f);
+ if(error)throw error;
+ return db.storage.from('capas').getPublicUrl(caminho).data.publicUrl;
+}
+async function trocarCapa(id,f){
+ if(!f)return;say('Enviando capa…');
+ try{const {error}=await db.from('livros').update({capa_url:await enviarCapa(f)}).eq('id',id);if(error)throw error;await go('loja');say('Capa salva.')}
+ catch(e){say('Erro: '+e.message)}
+}
+async function apagar(id){
+ if(!confirm('Apagar este livro da Loja?'))return;
+ const {error}=await db.from('livros').delete().eq('id',id);
+ if(error)return say('Erro: '+error.message);
+ await go('loja');say('Livro apagado.');
+}
 async function publicar(){
  const titulo=$('titulo').value.trim(), preco=+$('preco').value, f=$('arq').files[0];
  if(!titulo||preco<1||!f||!$('direitos').checked)return say('Preencha título, preço, arquivo e confirme os direitos.');
@@ -72,8 +93,10 @@ async function publicar(){
  $('bt').disabled=true;say('Enviando…');
  const {data:{user}}=await db.auth.getUser();
  const caminho=`${user.id}/${Date.now()}.${ext}`;
+ let capa_url=null;
+ try{if($('capa').files[0])capa_url=await enviarCapa($('capa').files[0])}catch(e){$('bt').disabled=false;return say('Erro: '+e.message)}
  let {error}=await db.storage.from('livros').upload(caminho,f);
- if(!error)({error}=await db.from('livros').insert({titulo,preco,genero:$('genero').value,sinopse:$('sinopse').value,arquivo_path:caminho}));
+ if(!error)({error}=await db.from('livros').insert({titulo,preco,capa_url,genero:$('genero').value,sinopse:$('sinopse').value,arquivo_path:caminho}));
  if(error){$('bt').disabled=false;return say('Erro: '+error.message)}
  await go('loja');say('Livro publicado.');
 }
