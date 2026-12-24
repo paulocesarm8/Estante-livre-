@@ -38,7 +38,22 @@ async function go(tela){
  if(tela=='loja'){
   const {data,error}=await db.from('livros').select('*,autores(nome)').order('criado_em',{ascending:false});
   if(error)return say('Erro: '+error.message);
-  v.innerHTML=data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
+  let compras=[],admin=false;
+  if(user){
+   const c=await db.from('compras').select('*,livros(titulo,autores(nome))').order('criado_em');
+   if(c.error)return say('Erro: '+c.error.message);
+   compras=c.data;
+   admin=!!(await db.from('admins').select('id').eq('id',user.id).maybeSingle()).data;
+  }
+  const painel=admin?`<div class="box"><h2>Pagamentos a confirmar</h2>${compras.filter(c=>!c.pago).map(c=>`<p><b>${esc(c.livros?.titulo)}</b> (autor: ${esc(c.livros?.autores?.nome)})<br>${reais(c.valor)}, pago por ${esc(c.pagador)}</p><button onclick="liberar('${c.id}')">Liberar</button>`).join('')||'<p>Nenhum.</p>'}<p>Libere só depois de ver o dinheiro no extrato do banco.</p></div>`:'';
+  const acao=l=>{
+   if(user&&l.autor_id==user.id)return '';
+   const c=compras.find(c=>c.livro_id==l.id&&c.comprador_id==user?.id);
+   if(!c)return `<button onclick="comprar('${l.id}')">Comprar</button>`;
+   if(c.pago)return `<button onclick="baixar('${esc(l.arquivo_path)}')">Baixar livro</button>`;
+   return `<p>Pague ${reais(c.valor)} com este Pix Copia e Cola. O download aparece depois da confirmação.</p><textarea rows="4" readonly id="px${c.id}">${esc(pix(c.valor))}</textarea><button onclick="copiar('px${c.id}')">Copiar código Pix</button>`;
+  };
+  v.innerHTML=painel+data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b>${acao(l)}${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
   return;
  }
  if(!user){
@@ -65,6 +80,40 @@ async function perfil(){
  const {data:{user}}=await db.auth.getUser();
  const {error}=await db.from('autores').upsert({id:user.id,nome,cidade_estado:$('cidade').value,biografia:$('bio').value,rede_social:$('rede').value});
  say(error?'Erro: '+error.message:'Perfil salvo. Agora você pode publicar.')}
+const reais=n=>'R$ '+Number(n).toFixed(2).replace('.',',');
+const tlv=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+function crc(t){let c=0xFFFF;for(const ch of t){c^=ch.charCodeAt(0)<<8;for(let i=0;i<8;i++)c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF}return c.toString(16).toUpperCase().padStart(4,'0')}
+function pix(valor){
+ const t=tlv('00','01')+tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01','bae135dd-31a5-4a84-bc8a-06906899a5a2'))+tlv('52','0000')+tlv('53','986')+tlv('54',Number(valor).toFixed(2))+tlv('58','BR')+tlv('59','PAULO CESAR M RODRIGUES')+tlv('60','FEIRA DE SANTAN')+tlv('62',tlv('05','***'))+'6304';
+ return t+crc(t);
+}
+async function copiar(id){try{await navigator.clipboard.writeText($(id).value);say('Código copiado.')}catch(e){$(id).select();say('Toque e segure no código para copiar.')}}
+async function comprar(id){
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){await go('conta');return say('Entre ou crie uma conta para comprar.')}
+ const {data:l,error}=await db.from('livros').select('titulo,preco').eq('id',id).single();
+ if(error)return say('Erro: '+error.message);
+ say('');
+ $('v').innerHTML=`<div class="box"><h2>${esc(l.titulo)}</h2><p>${reais(l.preco)}</p>${campo('pagador','Nome de quem vai fazer o Pix')}<p>Esse nome é usado para conferir o pagamento.</p><button onclick="pedir('${id}',${Number(l.preco)})">Gerar Pix</button><button onclick="go('loja')">Cancelar</button></div>`;
+ scrollTo(0,0);
+}
+async function pedir(id,valor){
+ const pagador=$('pagador').value.trim();if(!pagador)return say('Informe o nome de quem vai pagar.');
+ const {error}=await db.from('compras').insert({livro_id:id,pagador,valor});
+ if(error)return say('Erro: '+error.message);
+ await go('loja');say('Pedido criado. Desça até o livro para copiar o Pix.');
+}
+async function liberar(id){
+ if(!confirm('O dinheiro já apareceu no extrato?'))return;
+ const {error}=await db.from('compras').update({pago:true}).eq('id',id);
+ if(error)return say('Erro: '+error.message);
+ await go('loja');say('Download liberado.');
+}
+async function baixar(caminho){
+ const {data,error}=await db.storage.from('livros').createSignedUrl(caminho,60,{download:true});
+ if(error)return say('Erro: '+error.message);
+ location.href=data.signedUrl;
+}
 async function enviarCapa(f){
  const tipos={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
  if(!tipos[f.type]||f.size>5*1024*1024)throw new Error('A capa deve ser JPG ou PNG, com até 5 MB.');
