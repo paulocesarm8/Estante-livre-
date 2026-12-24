@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estante Livre</title>
+<style>
+:root{color-scheme:light;--bg:#eef2f0;--card:#fff;--ink:#14261f;--acc:#1f6b4f;--on:#fff;--line:#c8d3ce}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a17;--card:#192622;--ink:#e8f0ec;--acc:#6fcfa5;--on:#0c1c15;--line:#31443d}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+h1,h2,h3{font-family:Georgia,serif;margin:0 0 8px}
+input,textarea,button{font:inherit;width:100%;margin:6px 0;padding:11px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{background:var(--acc);color:var(--on);cursor:pointer}
+nav{display:flex;gap:6px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+input[type=checkbox]{width:auto}
+</style>
+</head>
+<body>
+<h1>Estante Livre</h1>
+<nav><button onclick="go('loja')">Loja</button><button onclick="go('publicar')">Publicar</button><button onclick="go('conta')">Conta</button></nav>
+<p id="msg" role="status"></p>
+<main id="v"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://uxjguuinwchnscqrkxwy.supabase.co','sb_publishable_yB34H4w4xF1k1_9gp4oPug_edc7L9um');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const say=t=>$('msg').textContent=t;
+const campo=(id,label,extra='')=>`<label>${label}<input id="${id}" ${extra}></label>`;
+
+async function go(tela){
+ say('');
+ const {data:{session}}=await db.auth.getSession();
+ const user=session?.user, v=$('v');
+ if(tela=='loja'){
+  const {data,error}=await db.from('livros').select('*,autores(nome)').order('criado_em',{ascending:false});
+  if(error)return say('Erro: '+error.message);
+  v.innerHTML=data.map(l=>`<div class="box"><h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b><p>Vendas em breve</p></div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
+  return;
+ }
+ if(!user){
+  v.innerHTML=`<div class="box"><h2>Entrar ou criar conta</h2>${campo('email','E-mail','type="email"')}${campo('senha','Senha (mínimo 6 caracteres)','type="password"')}<button onclick="entrar()">Entrar</button><button onclick="criar()">Criar conta</button></div>`;
+  return;
+ }
+ const {data:a,error}=await db.from('autores').select('*').eq('id',user.id).maybeSingle();
+ if(error)return say('Erro: '+error.message);
+ if(tela=='conta'||!a){
+  v.innerHTML=`<div class="box"><h2>Perfil de autor</h2><p>Estas informações ficam visíveis para todos.</p>${campo('nome','Nome de autor')}${campo('cidade','Cidade e estado')}${campo('bio','Biografia')}${campo('rede','Instagram ou contato público')}<button onclick="perfil()">Salvar perfil</button><button onclick="sair()">Sair da conta</button></div>`;
+  $('nome').value=a?.nome||'';$('cidade').value=a?.cidade_estado||'';$('bio').value=a?.biografia||'';$('rede').value=a?.rede_social||'';
+  return;
+ }
+ v.innerHTML=`<div class="box"><h2>Publicar de graça</h2>${campo('titulo','Título')}${campo('genero','Gênero')}<label>Sinopse<textarea id="sinopse" rows="4"></textarea></label>${campo('preco','Preço (R$)','type="number" min="1" step="0.01"')}${campo('arq','Arquivo PDF ou EPUB, até 20 MB','type="file" accept=".pdf,.epub"')}<p>Nas vendas pelo app: 75% para o autor e 25% para o app.</p><label><input type="checkbox" id="direitos"> Tenho os direitos desta obra</label><button id="bt" onclick="publicar()">Publicar</button></div>`;
+}
+const cred=()=>({email:$('email').value.trim(),password:$('senha').value});
+async function entrar(){const {error}=await db.auth.signInWithPassword(cred());error?say('Não entrou: '+error.message):go('conta')}
+async function criar(){const {data,error}=await db.auth.signUp({...cred(),options:{emailRedirectTo:location.origin+location.pathname}});
+ if(error)return say('Erro: '+error.message);
+ data.session?go('conta'):say('Abra o e-mail de confirmação que enviamos e depois entre.')}
+async function sair(){await db.auth.signOut();go('loja')}
+async function perfil(){
+ const nome=$('nome').value.trim();if(!nome)return say('Informe o nome de autor.');
+ const {data:{user}}=await db.auth.getUser();
+ const {error}=await db.from('autores').upsert({id:user.id,nome,cidade_estado:$('cidade').value,biografia:$('bio').value,rede_social:$('rede').value});
+ say(error?'Erro: '+error.message:'Perfil salvo. Agora você pode publicar.')}
+async function publicar(){
+ const titulo=$('titulo').value.trim(), preco=+$('preco').value, f=$('arq').files[0];
+ if(!titulo||preco<1||!f||!$('direitos').checked)return say('Preencha título, preço, arquivo e confirme os direitos.');
+ const ext=f.name.split('.').pop().toLowerCase();
+ if(!['pdf','epub'].includes(ext)||f.size>20*1024*1024)return say('Envie PDF ou EPUB de até 20 MB.');
+ $('bt').disabled=true;say('Enviando…');
+ const {data:{user}}=await db.auth.getUser();
+ const caminho=`${user.id}/${Date.now()}.${ext}`;
+ let {error}=await db.storage.from('livros').upload(caminho,f);
+ if(!error)({error}=await db.from('livros').insert({titulo,preco,genero:$('genero').value,sinopse:$('sinopse').value,arquivo_path:caminho}));
+ if(error){$('bt').disabled=false;return say('Erro: '+error.message)}
+ await go('loja');say('Livro publicado.');
+}
+go('loja');
+</script>
+</body>
+</html>
