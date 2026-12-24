@@ -51,7 +51,7 @@ async function go(tela){
    const c=compras.find(c=>c.livro_id==l.id&&c.comprador_id==user?.id);
    if(!c)return `<button onclick="comprar('${l.id}')">Comprar</button>`;
    if(c.pago)return `<button onclick="baixar('${esc(l.arquivo_path)}')">Baixar livro</button>`;
-   return `<p>Pague ${reais(c.valor)} com este Pix Copia e Cola. O download aparece depois da confirmação.</p><textarea rows="4" readonly id="px${c.id}">${esc(pix(c.valor))}</textarea><button onclick="copiar('px${c.id}')">Copiar código Pix</button>`;
+   return `<p>Pague ${reais(c.valor)} com este Pix Copia e Cola. Liberação do download em até 3 horas, das 8h às 22h. Pagamentos feitos fora desse horário são liberados a partir das 8h, em até 3 horas.</p><textarea rows="4" readonly id="px${c.id}">${esc(pix(c.valor))}</textarea><button onclick="copiar('px${c.id}')">Copiar código Pix</button>`;
   };
   v.innerHTML=painel+data.map(l=>`<div class="box">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p><p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b>${acao(l)}${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
   return;
