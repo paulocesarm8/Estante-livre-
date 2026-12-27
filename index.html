@@ -20,7 +20,7 @@ input[type=checkbox]{width:auto}
 </head>
 <body>
 <h1>Estante Livre</h1>
-<nav><button onclick="go('loja')">Loja</button><button onclick="go('publicar')">Publicar</button><button onclick="go('conta')">Conta</button></nav>
+<nav><button onclick="go('loja')">Loja</button><button onclick="musicas()">Músicas</button><button onclick="go('publicar')">Publicar</button><button onclick="go('conta')">Conta</button></nav>
 <p id="msg" role="status"></p>
 <main id="v"></main>
 <p><button onclick="termos()">Termos e Privacidade</button></p>
@@ -177,11 +177,47 @@ async function salvarSenha(){
  if(error)return say('Erro: '+error.message);
  await go('loja');say('Senha alterada.');
 }
+const link=(u,t)=>/^https:\/\//i.test(u||'')?`<p><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a></p>`:'';
+async function musicas(){
+ say('');
+ const {data:{session}}=await db.auth.getSession(), user=session?.user;
+ const {data,error}=await db.from('musicas').select('*,autores(nome,cidade_estado)').order('criado_em',{ascending:false});
+ if(error)return say('Erro: '+error.message);
+ const admin=user?!!(await db.from('admins').select('id').eq('id',user.id).maybeSingle()).data:false;
+ $('v').innerHTML=`<button onclick="novaMusica()">Divulgar minha música de graça</button>`+(data.map(m=>`<div class="box">${m.capa_url?`<img class="capa" src="${esc(m.capa_url)}" alt="Capa">`:''}<h3>${esc(m.titulo)}</h3><p>${esc(m.artista)} · ${esc(m.estilo)} · ${esc(m.autores?.cidade_estado)}</p>${link(m.link_youtube,'Ver clipe no YouTube')}${link(m.link_audio,'Ouvir a música')}<p>${esc(m.contato)}</p>${user&&(admin||user.id==m.autor_id)?`<button onclick="apagarMusica('${m.id}')">Apagar esta música</button>`:''}</div>`).join('')||'<p>Ainda não há músicas.</p>');
+}
+async function novaMusica(){
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){await go('conta');return say('Entre ou crie uma conta para divulgar sua música.')}
+ const {data:a}=await db.from('autores').select('id').eq('id',session.user.id).maybeSingle();
+ if(!a){await go('conta');return say('Salve seu perfil e depois toque em Músicas.')}
+ say('');
+ $('v').innerHTML=`<div class="box"><h2>Divulgar música</h2>${campo('mt','Título')}${campo('ma','Nome do artista')}${campo('me','Estilo musical')}${campo('my','Link do clipe no YouTube (https://)','type="url"')}${campo('ml','Link do áudio (https://)','type="url"')}${campo('mc','Contato público para shows e parcerias')}${campo('mi','Imagem da capa (opcional)','type="file" accept="image/jpeg,image/png,image/webp"')}<label><input type="checkbox" id="md"> Tenho os direitos desta música e da capa</label><button id="mb" onclick="salvarMusica()">Publicar</button></div>`;
+}
+async function salvarMusica(){
+ const v=id=>$(id).value.trim(), y=v('my'), l=v('ml');
+ if(!v('mt')||!v('ma')||!(y||l)||!$('md').checked)return say('Preencha título, artista, pelo menos um link e confirme os direitos.');
+ if([y,l].some(u=>u&&!u.startsWith('https://')))return say('Os links precisam começar com https://');
+ $('mb').disabled=true;
+ try{
+  const capa_url=$('mi').files[0]?await enviarCapa($('mi').files[0]):null;
+  const {error}=await db.from('musicas').insert({titulo:v('mt'),artista:v('ma'),estilo:v('me'),link_youtube:y||null,link_audio:l||null,contato:v('mc'),capa_url});
+  if(error)throw error;
+  await musicas();say('Música publicada.');
+ }catch(e){$('mb').disabled=false;say('Erro: '+e.message)}
+}
+async function apagarMusica(id){
+ if(!confirm('Apagar esta música?'))return;
+ const {error}=await db.from('musicas').delete().eq('id',id);
+ if(error)return say('Erro: '+error.message);
+ await musicas();say('Música apagada.');
+}
 function termos(){
  say('');
  const sec=(t,l)=>`<h3>${t}</h3><ul>${l.map(i=>`<li>${i}</li>`).join('')}</ul>`;
  $('v').innerHTML=`<div class="box"><h2>Termos e Privacidade</h2><p>Versão de 26/12/2026. A Estante Livre é administrada por Paulo César Marques Rodrigues, em Feira de Santana (BA).</p>`+
  sec('Autores',['Publicar é gratuito. A obra continua sendo sua.','Você declara ter os direitos do texto e da capa e autoriza, sem exclusividade, a exibição e a venda pela Estante Livre.','Não publique plágio, conteúdo ilegal, de ódio, sexual com menores ou que exponha pessoas reais sem autorização. Informe na sinopse se a obra foi feita com ajuda de inteligência artificial.','Em cada venda, 75% são do autor e 25% da plataforma, que paga as taxas de recebimento.','O repasse é feito por Pix até o dia 10 do mês seguinte à venda, após combinar os dados em privado.','Para retirar uma obra, peça ao administrador. Quem já comprou mantém o acesso.'])+
+ sec('Artistas',['Divulgar música é gratuito. Você declara ter os direitos da música, da capa e dos links.','A Estante Livre apenas divulga os links. Não envia músicas para Spotify, Deezer ou outras plataformas.','Conteúdo irregular pode ser removido.'])+
  sec('Compradores',['O pagamento é por Pix. A liberação ocorre em até 3 horas, das 8h às 22h; fora desse horário, a partir das 8h.','O e-book é para uso pessoal. Não copie para distribuir nem revenda.','Você pode pedir o reembolso em até 7 dias após a compra, e também se o arquivo tiver defeito.'])+
  sec('Privacidade',['Guardamos e-mail, perfil de autor, livros enviados, pedidos e o nome de quem fez o Pix.','O perfil de autor, os livros e as capas aparecem publicamente. Os arquivos dos livros são privados.','Os dados ficam no Supabase e o site no GitHub. Não vendemos dados.','Você pode pedir para ver, corrigir ou apagar seus dados. Registros de vendas podem ser mantidos quando a lei exigir.'])+
  sec('Geral',['Menores de 18 anos precisam da autorização de um responsável.','Os termos podem mudar, com nova data nesta página.','Contato: pelo perfil de autor do administrador na Loja.'])+
