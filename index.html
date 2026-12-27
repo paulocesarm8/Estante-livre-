@@ -237,7 +237,7 @@ async function enviarAmostra(id,f){
 }
 function apps(){
  say('');
- const l=[['orcafacil.html','OrçaFácil','Calcule o preço e envie orçamentos.','R$ 28,00'],['pedidozap.html','PedidoZap','Cardápio e pedidos pelo WhatsApp.','R$ 49,00'],['cobrazap.html','CobraZap','Controle de fiado e cobrança.','R$ 39,00']];
+ const l=[['orcafacil.html','OrçaFácil','Calcule o preço e envie orçamentos.','R$ 28,00'],['pedidozap.html','PedidoZap','Cardápio e pedidos pelo WhatsApp.','R$ 49,00'],['cobrazap.html','CobraZap','Controle de fiado e cobrança.','R$ 39,00'],['contratoclaro.html','ContratoClaro','Entenda contratos antes de assinar (usa sua chave do Gemini).','Grátis'],['escudo-digital.html','Escudo Digital','Treine para reconhecer golpes.','Grátis'],['raio-x-do-bolso.html','Raio-X do Bolso','Simule dívidas e economias.','Grátis']];
  $('v').innerHTML=l.map(([u,n,d,p])=>`<div class="box"><h3>${n}</h3><p>${d}</p><b>${p}</b><p><a href="./${u}">Abrir ${n}</a></p></div>`).join('');
 }
 function termos(){
