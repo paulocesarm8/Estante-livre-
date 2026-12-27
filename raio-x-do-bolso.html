@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raio-X do Bolso — Simulador Financeiro</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:540px;padding:16px;background:#090d16;color:#f8fafc;font:16px/1.5 system-ui,sans-serif}
+h1{margin:0;font-size:1.35rem;color:#38bdf8}p{margin:8px 0}small{color:#94a3b8}
+.card{background:#151c2c;border:1px solid #263147;border-radius:14px;padding:16px;margin:12px 0}
+input,button{font:inherit;width:100%}
+input[type=number]{padding:10px;border-radius:8px;border:1px solid #263147;background:#090d16;color:#f8fafc}
+input[type=range]{accent-color:#38bdf8}
+button{padding:12px;margin:4px 0;border:1px solid #263147;border-radius:10px;background:#151c2c;color:#f8fafc;font-weight:700;cursor:pointer}
+button.on{background:#38bdf8;color:#090d16}
+.row{display:flex;gap:8px}.lin{display:flex;justify-content:space-between;gap:8px;margin:6px 0}
+.barra{height:16px;border-radius:99px;overflow:hidden;background:#f87171;margin:10px 0}
+.barra div{height:100%;background:#34d399}
+</style>
+</head>
+<body>
+<h1>Raio-X do Bolso</h1>
+<small>Veja o custo antes de parcelar ou investir</small>
+<div class="row"><button id="t0" onclick="aba(0)">Juros da dívida</button><button id="t1" onclick="aba(1)">Guardar dinheiro</button></div>
+<div class="card" id="campos"></div>
+<div class="card" id="res" aria-live="polite"></div>
+<button onclick="compartilhar()">Compartilhar simulação</button>
+<p><small>Simulação educativa. As taxas são exemplos e mudam com o tempo; não é recomendação financeira.</small></p>
+<script>
+const $=id=>document.getElementById(id);
+const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+// [rótulo, mínimo, máximo da barra, passo, valor inicial]
+const abas=[
+ [['Valor da compra ou dívida (R$)',200,30000,50,2000],['Parcelas (meses)',2,48,1,12],['Juros ao mês (%)',0,18,0.1,5]],
+ [['Quanto guarda por mês (R$)',50,3000,10,200],['Por quantos anos',1,30,1,5],['Rendimento bruto ao mês (%)',0,1.5,0.01,0.85]]
+];
+let atual=0,resumo='';
+function aba(a){
+ atual=a;$('t0').className=a?'':'on';$('t1').className=a?'on':'';
+ $('campos').innerHTML=abas[a].map(([r,min,max,p,v],k)=>`<label for="n${k}">${r}</label><input type="number" id="n${k}" min="0" step="any" value="${v}" inputmode="decimal" oninput="$('r${k}').value=this.value;calcular()"><input type="range" id="r${k}" aria-label="${r}" min="${min}" max="${max}" step="${p}" value="${v}" oninput="$('n${k}').value=this.value;calcular()">`).join('');
+ calcular();
+}
+const linha=(a,b)=>`<div class="lin"><span>${a}</span><b>${b}</b></div>`;
+const aliquota=m=>m<=6?0.225:m<=12?0.2:m<=24?0.175:0.15;
+function calcular(){
+ const [a,b,c]=[0,1,2].map(k=>+$('n'+k).value);
+ if(!(a>0&&b>0&&c>=0&&b<=600&&c<=100)||(atual?b>60:!Number.isInteger(b))){resumo='';$('res').textContent='Confira os valores digitados.';return}
+ const i=c/100;
+ if(!atual){
+  const parc=i?a*i/(1-Math.pow(1+i,-b)):a/b,total=parc*b,juros=total-a;
+  $('res').innerHTML=linha('Parcela',brl(parc))+linha('Total pago',brl(total))+linha('Só de juros',brl(juros))+`<div class="barra"><div style="width:${a/total*100}%"></div></div><p>${juros>a?'Atenção: os juros são maiores que o valor original.':i?`Os juros somam ${Math.round(juros/a*100)}% do valor original.`:'Sem juros. Confira se o preço à vista não é menor.'}</p><p><small>Verde: valor original. Vermelho: juros. IOF e tarifas não entram: confira o CET (Custo Efetivo Total).</small></p>`;
+  resumo=`${brl(a)} em ${b}x a ${c}% ao mês: total de ${brl(total)}, sendo ${brl(juros)} de juros.`;
+ }else{
+  const n=Math.round(b*12);let bruto=0,ir=0;
+  for(let m=0;m<n;m++){const g=a*(Math.pow(1+i,m)-1);bruto+=a+g;ir+=g*aliquota(m)}
+  const posto=a*n,liq=bruto-ir;
+  $('res').innerHTML=linha('Saiu do seu bolso',brl(posto))+linha('Rendimento bruto',brl(bruto-posto))+linha('Imposto de Renda estimado','- '+brl(ir))+linha('Total líquido',brl(liq))+`<p><small>IR pela tabela regressiva do CDB (22,5% a 15%), supondo resgate de tudo no fim. A inflação reduz o poder de compra desse valor.</small></p>`;
+  resumo=`Guardando ${brl(a)} por mês por ${b} anos a ${c}% ao mês: ${brl(liq)} líquidos (simulação).`;
+ }
+}
+async function compartilhar(){
+ if(!resumo)return;
+ const texto=`${resumo} Faça a sua no Raio-X do Bolso: ${location.href.split('#')[0]}`;
+ if(navigator.share){try{await navigator.share({text:texto})}catch(e){}}
+ else window.open('https://wa.me/?text='+encodeURIComponent(texto),'_blank','noopener');
+}
+aba(0);
+</script>
+</body>
+</html>
