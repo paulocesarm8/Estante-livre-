@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PedidoZap — Cardápio no WhatsApp</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:16px;background:#090d16;color:#f8fafc;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+h1{margin:0;color:#10b981;font-size:1.4rem}p{margin:8px 0}a{color:#38bdf8}
+.card{background:#151c2c;border:1px solid #263147;border-radius:14px;padding:16px;margin:12px 0}
+input,select,textarea,button{font:inherit;width:100%;margin:5px 0;padding:11px;border-radius:9px;border:1px solid #263147;background:#090d16;color:#f8fafc}
+button{background:#10b981;color:#053b2c;font-weight:700;cursor:pointer}
+.lin{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}
+.lin button{width:44px;flex:none}
+</style>
+</head>
+<body>
+<h1 id="titulo">PedidoZap</h1>
+<p id="msg" role="status"></p>
+<main id="v"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://uxjguuinwchnscqrkxwy.supabase.co','sb_publishable_yB34H4w4xF1k1_9gp4oPug_edc7L9um');
+const $=id=>document.getElementById(id);
+const say=t=>{$('msg').textContent=t;if(t)scrollTo(0,0)};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const brl=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const campo=(id,r,extra='')=>`<label>${r}<input id="${id}" ${extra}></label>`;
+const slug=new URLSearchParams(location.search).get('loja');
+let loja,carrinho={};
+
+/* ---------- cliente ---------- */
+async function cardapio(){
+ const {data,error}=await db.from('lojas').select('*').eq('slug',slug).maybeSingle();
+ if(error||!data)return say('Loja não encontrada.');
+ loja=data;$('titulo').textContent=loja.nome;
+ $('v').innerHTML=`<div class="card">${loja.produtos.map((p,i)=>`<div class="lin"><span><b>${esc(p.n)}</b><br>${brl(p.p)}</span><span class="lin"><button onclick="qtd(${i},-1)" aria-label="Tirar">−</button><b id="q${i}">0</b><button onclick="qtd(${i},1)" aria-label="Adicionar">+</button></span></div>`).join('')||'<p>Sem itens ainda.</p>'}</div>
+<div class="card">${campo('nome','Seu nome')}<label>Recebimento<select id="tipo" onchange="total()"><option>Entrega</option><option>Retirada</option></select></label>${campo('end','Endereço (se for entrega)')}<label>Pagamento<select id="pag"><option>Pix</option><option>Cartão na entrega</option><option>Dinheiro</option></select></label>${campo('obs','Observações')}<p id="tot"></p><button onclick="pedir()">Enviar pedido no WhatsApp</button></div>`;
+ total();
+}
+function qtd(i,d){carrinho[i]=Math.max(0,(carrinho[i]||0)+d);$('q'+i).textContent=carrinho[i];total()}
+function soma(){
+ const itens=loja.produtos.map((p,i)=>({...p,q:carrinho[i]||0})).filter(p=>p.q);
+ const sub=itens.reduce((s,p)=>s+p.p*p.q,0), taxa=$('tipo').value=='Entrega'?Number(loja.taxa):0;
+ return {itens,sub,taxa,tot:sub+taxa};
+}
+function total(){const s=soma();$('tot').textContent=`Total: ${brl(s.itens.length?s.tot:0)}`}
+function pedir(){
+ const s=soma(), nome=$('nome').value.trim(), end=$('end').value.trim(), entrega=$('tipo').value=='Entrega';
+ if(!s.itens.length)return say('Escolha pelo menos um item.');
+ if(!nome||(entrega&&!end))return say('Informe seu nome e, na entrega, o endereço.');
+ const texto=`*NOVO PEDIDO - ${loja.nome}*\nCliente: ${nome}\n${s.itens.map(p=>`• ${p.q}x ${p.n} (${brl(p.p*p.q)})`).join('\n')}\nEntrega: ${entrega?brl(s.taxa):'retirada'}\n*TOTAL: ${brl(s.tot)}*\nPagamento: ${$('pag').value}${entrega?'\nEndereço: '+end:''}${$('obs').value?'\nObs: '+$('obs').value:''}`;
+ window.open(`https://wa.me/${loja.fone}?text=${encodeURIComponent(texto)}`,'_blank','noopener');
+}
+
+/* ---------- dono ---------- */
+async function painel(){
+ say('');
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){
+  $('v').innerHTML=`<div class="card"><p><b>Painel do lojista.</b> Entre ou crie sua conta.</p>${campo('email','E-mail','type="email"')}${campo('senha','Senha (mínimo 6)','type="password"')}<button onclick="login()">Entrar</button><button onclick="criar()">Criar conta</button><p><a href="./">Esqueceu a senha? Recupere na Estante Livre</a> (mesma conta).</p></div>`;
+  return;
+ }
+ const lic=await db.rpc('tem_pedidozap');
+ if(lic.error)return say('Erro: '+lic.error.message);
+ if(!lic.data){
+  $('v').innerHTML=`<div class="card">${campo('codigo','Código de ativação','placeholder="PED-..."')}<button onclick="ativar()">Liberar minha loja</button><p><b>Sem código? Licença por R$ 49,00.</b></p><textarea id="pix" rows="4" readonly>${pix()}</textarea><button onclick="copiar($('pix').value)">Copiar código Pix</button><p>Depois de pagar, <a href="mailto:paulocesarm61@gmail.com?subject=Paguei%20o%20PedidoZap">envie o nome de quem pagou por e-mail</a>. O código chega em até 3 horas, das 8h às 22h. Reembolso em até 7 dias.</p><button onclick="sair()">Sair</button></div>`;
+  return;
+ }
+ const {data,error}=await db.from('lojas').select('*').eq('dono',session.user.id).maybeSingle();
+ if(error)return say('Erro: '+error.message);
+ loja=data||{slug:'',nome:'',fone:'55',taxa:0,produtos:[]};
+ $('v').innerHTML=`<div class="card">${campo('ln','Nome da loja')}${campo('ls','Nome no link (letras minúsculas, números e traço)')}${campo('lf','WhatsApp: 55 + DDD + número','type="tel"')}${campo('lt','Taxa de entrega (R$)','type="number" min="0" step="0.5"')}<label>Produtos, um por linha, no formato: Nome; preço<textarea id="lp" rows="8" placeholder="X-Tudo; 25&#10;Refrigerante; 6,50"></textarea></label><button onclick="salvar()">Salvar loja</button><button onclick="link()">Copiar link da loja</button><button onclick="sair()">Sair</button></div>`;
+ $('ln').value=loja.nome;$('ls').value=loja.slug;$('lf').value=loja.fone;$('lt').value=loja.taxa;
+ $('lp').value=loja.produtos.map(p=>`${p.n}; ${String(p.p).replace('.',',')}`).join('\n');
+}
+async function salvar(){
+ const linhas=$('lp').value.split('\n').filter(l=>l.trim());
+ const produtos=linhas.map(l=>{const [n,p]=l.split(';');return {n:(n||'').trim(),p:Number((p||'').replace('R$','').trim().replace(',','.'))}});
+ if(produtos.some(p=>!p.n||!(p.p>0)))return say('Confira os produtos: use Nome; preço.');
+ const nova={nome:$('ln').value.trim(),slug:$('ls').value.trim().toLowerCase(),fone:$('lf').value.replace(/\D/g,''),taxa:Math.max(0,+$('lt').value||0),produtos};
+ if(!nova.nome||!/^[a-z0-9-]{3,30}$/.test(nova.slug)||nova.fone.length<12)return say('Confira nome, nome no link (3 a 30 caracteres) e WhatsApp com 55 e DDD.');
+ const {data:{session}}=await db.auth.getSession();
+ const {error}=await db.from('lojas').upsert({dono:session.user.id,...nova});
+ if(error)return say(error.code=='23505'?'Esse nome no link já existe. Escolha outro.':'Erro: '+error.message);
+ loja=nova;say('Loja salva.');
+}
+async function copiar(t){try{await navigator.clipboard.writeText(t);say('Copiado.')}catch(e){say(t)}}
+function link(){loja.slug?copiar(location.origin+location.pathname+'?loja='+loja.slug):say('Salve a loja primeiro.')}
+const cred=()=>({email:$('email').value.trim(),password:$('senha').value});
+async function login(){const {error}=await db.auth.signInWithPassword(cred());error?say('Não entrou: '+error.message):painel()}
+async function criar(){const {data,error}=await db.auth.signUp({...cred(),options:{emailRedirectTo:location.origin+location.pathname}});if(error)return say('Erro: '+error.message);data.session?painel():say('Confirme pelo e-mail enviado e depois entre.')}
+async function ativar(){const {data,error}=await db.rpc('ativar_pedidozap',{cod:$('codigo').value});if(error)return say('Erro: '+error.message);data?painel():say('Código inválido ou já usado.')}
+async function sair(){await db.auth.signOut();painel()}
+function pix(){
+ const t=(i,v)=>i+String(v.length).padStart(2,'0')+v;
+ const s=t('00','01')+t('26',t('00','br.gov.bcb.pix')+t('01','bae135dd-31a5-4a84-bc8a-06906899a5a2'))+t('52','0000')+t('53','986')+t('54','49.00')+t('58','BR')+t('59','PAULO CESAR M RODRIGUES')+t('60','FEIRA DE SANTAN')+t('62',t('05','***'))+'6304';
+ let c=0xFFFF;for(const ch of s){c^=ch.charCodeAt(0)<<8;for(let i=0;i<8;i++)c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF}
+ return s+c.toString(16).toUpperCase().padStart(4,'0');
+}
+slug?cardapio():painel();
+</script>
+</body>
+</html>
