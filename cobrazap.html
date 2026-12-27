@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CobraZap — Fiado e Cobrança</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:16px;background:#090d16;color:#f8fafc;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+h1{margin:0;color:#10b981;font-size:1.4rem}p{margin:8px 0}a{color:#38bdf8}
+.card{background:#151c2c;border:1px solid #263147;border-radius:14px;padding:16px;margin:12px 0}
+.atraso{border-left:5px solid #ef4444}
+input,textarea,button{font:inherit;width:100%;margin:5px 0;padding:11px;border-radius:9px;border:1px solid #263147;background:#090d16;color:#f8fafc}
+button{background:#10b981;color:#053b2c;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<h1>CobraZap</h1>
+<p id="msg" role="status"></p>
+<main id="v"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://uxjguuinwchnscqrkxwy.supabase.co','sb_publishable_yB34H4w4xF1k1_9gp4oPug_edc7L9um');
+const $=id=>document.getElementById(id);
+const say=t=>{$('msg').textContent=t;if(t)scrollTo(0,0)};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const brl=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const campo=(id,r,extra='')=>`<label>${r}<input id="${id}" ${extra}></label>`;
+// aceita 1.250,00 e 1250.50
+const num=t=>{t=String(t).replace(/[R$\s]/g,'');if(t.includes(','))t=t.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,'');return Math.round(Number(t)*100)/100};
+const hoje=()=>new Date().toLocaleDateString('en-CA');
+const data=d=>d.split('-').reverse().join('/');
+let lista=[],conf={nome:'',pix:''};
+
+async function inicio(){
+ say('');
+ const {data:{session}}=await db.auth.getSession();
+ if(!session){
+  $('v').innerHTML=`<div class="card"><p>Entre ou crie sua conta.</p>${campo('email','E-mail','type="email"')}${campo('senha','Senha (mínimo 6)','type="password"')}<button onclick="login()">Entrar</button><button onclick="criar()">Criar conta</button><p><a href="./">Esqueceu a senha? Recupere na Estante Livre</a> (mesma conta).</p></div>`;
+  return;
+ }
+ const lic=await db.rpc('tem_cobrazap');
+ if(lic.error)return say('Erro: '+lic.error.message);
+ if(!lic.data){
+  $('v').innerHTML=`<div class="card">${campo('codigo','Código de ativação','placeholder="COB-..."')}<button onclick="ativar()">Liberar acesso</button><p><b>Sem código? Licença por R$ 39,00.</b></p><textarea id="cp" rows="4" readonly>${pix()}</textarea><button onclick="copiar()">Copiar código Pix</button><p>Depois de pagar, <a href="mailto:paulocesarm61@gmail.com?subject=Paguei%20o%20CobraZap">envie o nome de quem pagou por e-mail</a>. O código chega em até 3 horas, das 8h às 22h. Reembolso em até 7 dias.</p><button onclick="sair()">Sair</button></div>`;
+  return;
+ }
+ const [f,c]=await Promise.all([db.from('fiados').select('*').order('vence'),db.from('cobra_config').select('*').maybeSingle()]);
+ if(f.error||c.error)return say('Erro: '+(f.error||c.error).message);
+ lista=f.data;conf=c.data||{nome:'',pix:''};
+ const aberto=lista.filter(d=>d.restante>0), soma=l=>l.reduce((s,d)=>s+Number(d.restante),0);
+ $('v').innerHTML=`<div class="card">A receber: <b>${brl(soma(aberto))}</b><br>Vencido: <b>${brl(soma(aberto.filter(d=>d.vence<hoje())))}</b></div>
+<details class="card"><summary>+ Novo fiado</summary>${campo('n','Nome do cliente')}${campo('f','WhatsApp com DDD','type="tel"')}${campo('d','O que comprou')}${campo('t','Valor (R$)','inputmode="decimal"')}${campo('q','Vencimento','type="date"')}<button onclick="novo()">Salvar</button></details>
+<details class="card"><summary>Meu nome e chave Pix</summary>${campo('cn','Seu nome ou loja')}${campo('cx','Chave Pix')}<button onclick="salvarConf()">Salvar</button></details>
+<input placeholder="Buscar cliente" oninput="filtrar(this.value)">
+${lista.map((d,i)=>`<div class="card item ${d.restante>0&&d.vence<hoje()?'atraso':''}" data-n="${esc(d.nome.toLowerCase())}"><b>${esc(d.nome)}</b><br>${esc(d.descricao)}<br>${d.restante>0?`<b>${brl(d.restante)}</b>, ${d.vence<hoje()?'venceu':'vence'} em ${data(d.vence)}<button onclick="cobrar(${i})">Cobrar no WhatsApp</button>${campo('a'+i,'Valor pago agora','inputmode="decimal"')}<button onclick="abater(${i})">Abater valor</button>`:'Quitado ✓'}<button onclick="apagar(${i})">Apagar</button></div>`).join('')||'<p>Nenhum fiado ainda.</p>'}
+<button onclick="sair()">Sair</button>`;
+ $('cn').value=conf.nome;$('cx').value=conf.pix;
+ const d=new Date();d.setDate(d.getDate()+7);$('q').value=d.toLocaleDateString('en-CA');
+}
+const filtrar=t=>document.querySelectorAll('.item').forEach(e=>e.hidden=!e.dataset.n.includes(t.toLowerCase()));
+async function feito(r,texto){if(r.error)return say('Erro: '+r.error.message);await inicio();say(texto)}
+async function novo(){
+ const nome=$('n').value.trim(), total=num($('t').value), vence=$('q').value;
+ if(!nome||!(total>0)||!vence)return say('Informe nome, valor e vencimento.');
+ feito(await db.from('fiados').insert({nome,fone:$('f').value.replace(/\D/g,''),descricao:$('d').value.trim()||'Compra',total,restante:total,vence}),'Fiado salvo.');
+}
+async function abater(i){
+ const d=lista[i], pago=num($('a'+i).value);
+ if(!(pago>0))return say('Digite o valor pago.');
+ feito(await db.from('fiados').update({restante:Math.max(0,Math.round((d.restante-pago)*100)/100)}).eq('id',d.id),'Valor abatido.');
+}
+async function apagar(i){if(confirm('Apagar este registro?'))feito(await db.from('fiados').delete().eq('id',lista[i].id),'Apagado.')}
+async function salvarConf(){
+ const {data:{session}}=await db.auth.getSession();
+ feito(await db.from('cobra_config').upsert({dono:session.user.id,nome:$('cn').value.trim(),pix:$('cx').value.trim()}),'Dados salvos.');
+}
+function cobrar(i){
+ const d=lista[i];let fone=d.fone;
+ if(fone&&fone.length<=11)fone='55'+fone;
+ const texto=`Oi ${d.nome}, tudo bem? ${conf.nome?'Aqui é da '+conf.nome+'. ':''}Passando para lembrar:\n\nReferente a: ${d.descricao}\nValor em aberto: ${brl(d.restante)}\nVencimento: ${data(d.vence)}\n${conf.pix?'\nChave Pix: '+conf.pix+'\n':''}\nSe já pagou, pode desconsiderar. Obrigado!`;
+ window.open(`https://wa.me/${fone}?text=${encodeURIComponent(texto)}`,'_blank','noopener');
+}
+const cred=()=>({email:$('email').value.trim(),password:$('senha').value});
+async function login(){const {error}=await db.auth.signInWithPassword(cred());error?say('Não entrou: '+error.message):inicio()}
+async function criar(){const {data,error}=await db.auth.signUp({...cred(),options:{emailRedirectTo:location.origin+location.pathname}});if(error)return say('Erro: '+error.message);data.session?inicio():say('Confirme pelo e-mail enviado e depois entre.')}
+async function ativar(){const {data,error}=await db.rpc('ativar_cobrazap',{cod:$('codigo').value});if(error)return say('Erro: '+error.message);data?inicio():say('Código inválido ou já usado.')}
+async function sair(){await db.auth.signOut();inicio()}
+async function copiar(){try{await navigator.clipboard.writeText($('cp').value);say('Pix copiado.')}catch(e){$('cp').select()}}
+function pix(){
+ const t=(i,v)=>i+String(v.length).padStart(2,'0')+v;
+ const s=t('00','01')+t('26',t('00','br.gov.bcb.pix')+t('01','bae135dd-31a5-4a84-bc8a-06906899a5a2'))+t('52','0000')+t('53','986')+t('54','39.00')+t('58','BR')+t('59','PAULO CESAR M RODRIGUES')+t('60','FEIRA DE SANTAN')+t('62',t('05','***'))+'6304';
+ let c=0xFFFF;for(const ch of s){c^=ch.charCodeAt(0)<<8;for(let i=0;i<8;i++)c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF}
+ return s+c.toString(16).toUpperCase().padStart(4,'0');
+}
+inicio();
+</script>
+</body>
+</html>
