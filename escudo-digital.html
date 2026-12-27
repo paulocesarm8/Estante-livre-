@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escudo Digital — Treinador Anti-Golpes</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:540px;padding:16px;background:#0b1120;color:#f8fafc;font:16px/1.55 system-ui,sans-serif}
+h1{margin:0;font-size:1.3rem;color:#38bdf8}p{margin:8px 0}small{color:#94a3b8}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+.canal{color:#f59e0b;font-size:.75rem;font-weight:700;text-transform:uppercase}
+.link{font-family:monospace;color:#38bdf8;border:1px dashed #38bdf8;border-radius:8px;padding:8px}
+.row{display:flex;gap:10px}
+button{font:inherit;font-weight:700;width:100%;padding:14px;margin:6px 0;border:0;border-radius:12px;background:#38bdf8;color:#0f172a;cursor:pointer}
+.golpe{background:#ef4444;color:#fff}.seguro{background:#10b981;color:#053b2c}
+</style>
+</head>
+<body>
+<h1>Escudo Digital</h1>
+<small>Você sabe identificar um golpe?</small>
+<p id="placar"></p>
+<main id="tela"></main>
+<script>
+// [canal, remetente, mensagem, link, é golpe, explicação]
+const casos=[
+['WhatsApp, número desconhecido','+55 11 90000-0000, com foto de um parente','Oi, mãe/pai, troquei de número. Meu app do banco não abre. Faz um Pix pra mim hoje? Amanhã devolvo.','',1,'Golpe do novo número: usa foto pública e pressa. Ligue para o número antigo antes de qualquer Pix.'],
+['SMS, alerta bancário','28590','CAIXA: compra de R$ 2.890,00 aprovada. Se não reconhece, cancele no link:','http://caixa-cancelamento.example',1,'Não toque em links de alerta. Abra o app oficial do banco pelo ícone do celular.'],
+['E-mail, Gov.br','nao-responda@gov.br','Houve um acesso à sua conta em um novo aparelho. Se não reconhece, abra o aplicativo Gov.br e altere sua senha.','',0,'Não pede clique, senha nem pagamento. Mas o remetente pode ser falsificado: confira sempre direto no app oficial.'],
+['WhatsApp, suposta central','Suporte do Banco','Detectamos uma invasão. Informe o código de 6 dígitos que enviamos por SMS.','',1,'Nunca passe códigos de verificação. Com eles, o golpista toma a sua conta.'],
+['Aplicativo do banco','Notificação dentro do app','Sua fatura fechou. Confira os valores aqui no aplicativo.','',0,'Aviso dentro do app oficial, sem link externo nem pedido de dados.'],
+['Instagram, anúncio','@ofertas_eletro_brasil','iPhone lacrado por R$ 1.499, só hoje no Pix! Últimas 3 unidades.','https://loja-relampago.example',1,'Preço baixo demais, urgência e só Pix são sinais de loja falsa.'],
+['WhatsApp, contato salvo','Seu filho, no número de sempre','Vou chegar umas 19h. Não precisa me esperar para jantar.','',0,'Número conhecido e nenhum pedido de dinheiro, código ou link. Se pedirem, ligue para confirmar.'],
+['Depois de um Pix recebido','Desconhecido no WhatsApp','Mandei R$ 350 sem querer. Devolve para esta outra chave, a do meu primo?','',1,'Nunca devolva para outra chave. Confira o extrato e use o botão Devolver do próprio Pix.'],
+['Aplicativo de compras','Loja onde você fez um pedido','Seu pedido saiu para entrega. Acompanhe aqui no aplicativo.','',0,'Você fez o pedido, o aviso está no app oficial e não pede taxa extra.']
+];
+const $=id=>document.getElementById(id);
+let fila,i,pontos;
+function inicio(){fila=[...casos];for(let a=fila.length-1;a>0;a--){const b=Math.floor(Math.random()*(a+1));[fila[a],fila[b]]=[fila[b],fila[a]]}i=pontos=0;caso()}
+function placar(){$('placar').textContent=`Caso ${i+1} de ${fila.length} · Pontos: ${pontos}`}
+function caso(){
+ const [canal,de,msg,link]=fila[i];placar();
+ $('tela').innerHTML=`<div class="card"><div class="canal">${canal}</div><b>${de}</b><p>${msg}</p>${link?`<p class="link">${link}</p>`:''}</div><div id="acao" class="row"><button class="golpe" onclick="responder(1)">É GOLPE</button><button class="seguro" onclick="responder(0)">É SEGURO</button></div>`;
+}
+function responder(r){
+ const [,,,,golpe,why]=fila[i],ok=r===golpe;if(ok)pontos++;placar();
+ $('acao').outerHTML=`<div class="card" style="border-left:6px solid ${ok?'#10b981':'#ef4444'}"><b>${ok?'Acertou!':golpe?'Cuidado, era golpe.':'Alarme falso, era seguro.'}</b><p>${why}</p><button onclick="proximo()">Continuar</button></div>`;
+}
+function proximo(){
+ if(++i<fila.length)return caso();
+ const t=fila.length,frase=pontos==t?'Excelente! Você percebeu todos os sinais.':pontos>=t*.7?'Muito bem! Revise os detalhes que passaram.':'Atenção: pressa, medo e oferta boa demais são sinais de alerta. Treine de novo.';
+ $('placar').textContent='';
+ $('tela').innerHTML=`<div class="card"><h2>${pontos} de ${t}</h2><p>${frase}</p><button onclick="compartilhar()">Desafiar um amigo</button><button onclick="inicio()">Treinar novamente</button></div>`;
+}
+function compartilhar(){
+ const texto=`Acertei ${pontos} de ${fila.length} no Escudo Digital. Você reconhece um golpe? ${location.href.split('#')[0]}`;
+ if(navigator.share)navigator.share({text:texto}).catch(()=>{});
+ else window.open('https://wa.me/?text='+encodeURIComponent(texto),'_blank','noopener');
+}
+inicio();
+</script>
+</body>
+</html>
