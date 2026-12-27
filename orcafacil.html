@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrçaFácil Pro — Orçamento Rápido</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:540px;padding:16px;background:#0f172a;color:#f8fafc;font:16px/1.5 system-ui,sans-serif}
+h1{margin:0;color:#10b981;font-size:1.4rem}p{margin:8px 0}small{color:#94a3b8}a{color:#38bdf8}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin:12px 0}
+input,button{font:inherit;width:100%;margin:5px 0;padding:11px;border-radius:9px;border:1px solid #334155;background:#0f172a;color:#f8fafc}
+button{background:#10b981;color:#053b2c;font-weight:700;cursor:pointer}
+pre{white-space:pre-wrap;font:inherit;background:#0b1120;border-radius:9px;padding:12px}
+</style>
+</head>
+<body>
+<h1>OrçaFácil Pro</h1>
+<small>Calcule o preço e envie o orçamento</small>
+<p id="msg" role="status"></p>
+
+<div class="card" id="entrar" hidden>
+<b>Entre ou crie sua conta</b>
+<input id="email" type="email" placeholder="E-mail">
+<input id="senha" type="password" placeholder="Senha (mínimo 6 caracteres)">
+<button onclick="login()">Entrar</button>
+<button onclick="criar()">Criar conta</button>
+<p><small>Usa a mesma conta da <a href="./">Estante Livre</a>. Lá também se recupera a senha.</small></p>
+</div>
+
+<div class="card" id="ativar" hidden>
+<b>Ative sua licença</b>
+<input id="codigo" placeholder="ORCA-XXXXXXXXXXXX" autocapitalize="characters">
+<button onclick="ativar()">Liberar acesso</button>
+<p><b>Ainda não tem código? Licença por R$ 28,00.</b></p>
+<p>1. Pague com este Pix Copia e Cola:</p>
+<textarea id="pix" rows="4" readonly style="width:100%"></textarea>
+<button onclick="copiarPix()">Copiar código Pix</button>
+<p>2. <a href="mailto:paulocesarm61@gmail.com?subject=Paguei%20o%20OrçaFácil%20Pro&body=Nome%20de%20quem%20fez%20o%20Pix:%20">Envie o nome de quem pagou por e-mail</a>. O código de ativação chega em até 3 horas, das 8h às 22h. Reembolso em até 7 dias.</p>
+<button onclick="sair()">Sair</button>
+</div>
+
+<div id="app" hidden>
+<div class="card" id="campos"></div>
+<div class="card"><pre id="previa"></pre>
+<button onclick="whats()">Enviar no WhatsApp</button>
+<button onclick="copiar()">Copiar texto</button></div>
+<button onclick="sair()">Sair</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://uxjguuinwchnscqrkxwy.supabase.co','sb_publishable_yB34H4w4xF1k1_9gp4oPug_edc7L9um');
+const $=id=>document.getElementById(id);
+const say=t=>$('msg').textContent=t;
+const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const ver=id=>['entrar','ativar','app'].forEach(x=>$(x).hidden=x!==id);
+let mensagem='';
+// [id, rótulo, tipo, valor inicial]
+const campos=[['pro','Seu nome ou empresa','text',''],['cli','Nome do cliente','text',''],['desc','Serviço ou produto','text',''],['mat','Materiais (R$)','number',80],['ext','Transporte e alimentação (R$)','number',25],['h','Horas de trabalho','number',3],['vh','Valor da sua hora (R$)','number',50],['mg','Margem (%)','number',20],['dias','Validade (dias)','number',7]];
+$('campos').innerHTML=campos.map(([id,r,t,v])=>`<label>${r}<input id="${id}" type="${t}" value="${v}" ${t=='number'?'min="0" step="any"':''} oninput="calc()"></label>`).join('')+'<p id="total"></p>';
+
+function calc(){
+ const n=id=>Math.max(0,+$(id).value||0), mat=n('mat'), base=mat+n('ext')+n('h')*n('vh'), margem=base*n('mg')/100, total=base+margem;
+ $('total').textContent=`Cobrar do cliente: ${brl(total)} (margem de ${brl(margem)}, sem descontar impostos e taxas)`;
+ mensagem=`*ORÇAMENTO*\nData: ${new Date().toLocaleDateString('pt-BR')}\nDe: ${$('pro').value||'Prestador'}\nPara: ${$('cli').value||'Cliente'}\n\n*Serviço:* ${$('desc').value||'Serviço'}\n• Materiais: ${brl(mat)}\n• Mão de obra e execução: ${brl(total-mat)}\n\n*TOTAL: ${brl(total)}*\nVálido por ${n('dias')||7} dias.`;
+ $('previa').textContent=mensagem;
+}
+const whats=()=>window.open('https://wa.me/?text='+encodeURIComponent(mensagem),'_blank','noopener');
+async function copiar(){try{await navigator.clipboard.writeText(mensagem);say('Orçamento copiado.')}catch(e){say('Toque e segure no texto para copiar.')}}
+
+async function inicio(){
+ say('');
+ const {data:{session}}=await db.auth.getSession();
+ if(!session)return ver('entrar');
+ const {data,error}=await db.rpc('tem_licenca');
+ if(error)return say('Erro ao conferir a licença: '+error.message);
+ ver(data?'app':'ativar');
+}
+const cred=()=>({email:$('email').value.trim(),password:$('senha').value});
+async function login(){const {error}=await db.auth.signInWithPassword(cred());error?say('Não entrou: '+error.message):inicio()}
+async function criar(){
+ const {data,error}=await db.auth.signUp({...cred(),options:{emailRedirectTo:location.origin+location.pathname}});
+ if(error)return say('Erro: '+error.message);
+ data.session?inicio():say('Confirme pelo link enviado ao seu e-mail e depois entre.');
+}
+async function ativar(){
+ const {data,error}=await db.rpc('ativar_licenca',{cod:$('codigo').value});
+ if(error)return say('Erro: '+error.message);
+ data?inicio():say('Código inválido ou já usado.');
+}
+async function sair(){await db.auth.signOut();inicio()}
+const tlv=(i,v)=>i+String(v.length).padStart(2,'0')+v;
+function crc(t){let c=0xFFFF;for(const ch of t){c^=ch.charCodeAt(0)<<8;for(let i=0;i<8;i++)c=(c&0x8000?(c<<1)^0x1021:c<<1)&0xFFFF}return c.toString(16).toUpperCase().padStart(4,'0')}
+const base=tlv('00','01')+tlv('26',tlv('00','br.gov.bcb.pix')+tlv('01','bae135dd-31a5-4a84-bc8a-06906899a5a2'))+tlv('52','0000')+tlv('53','986')+tlv('54','28.00')+tlv('58','BR')+tlv('59','PAULO CESAR M RODRIGUES')+tlv('60','FEIRA DE SANTAN')+tlv('62',tlv('05','***'))+'6304';
+$('pix').value=base+crc(base);
+async function copiarPix(){try{await navigator.clipboard.writeText($('pix').value);say('Código Pix copiado.')}catch(e){$('pix').select();say('Toque e segure para copiar.')}}
+calc();inicio();
+</script>
+</body>
+</html>
