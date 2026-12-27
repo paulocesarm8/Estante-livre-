@@ -55,7 +55,7 @@ async function go(tela){
    if(c.pago)return `<button onclick="baixar('${esc(l.arquivo_path)}')">Baixar livro</button>`;
    return `<p>Pague ${reais(c.valor)} com este Pix Copia e Cola. Liberação do download em até 3 horas, das 8h às 22h. Pagamentos feitos fora desse horário são liberados a partir das 8h, em até 3 horas.</p><textarea rows="4" readonly id="px${c.id}">${esc(pix(c.valor))}</textarea><button onclick="copiar('px${c.id}')">Copiar código Pix</button>`;
   };
-  v.innerHTML=painel+data.map(l=>`<div class="box" id="l-${l.id}">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p>${l.autores?.rede_social?`<p>Contato do autor: ${esc(l.autores.rede_social)}</p>`:''}<p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b>${acao(l)}<button onclick="compartilhar('l-${l.id}')">Compartilhar</button>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
+  v.innerHTML=painel+data.map(l=>`<div class="box" id="l-${l.id}">${l.capa_url?`<img class="capa" src="${esc(l.capa_url)}" alt="Capa">`:''}<h3>${esc(l.titulo)}</h3><p>${esc(l.autores?.nome)} · ${esc(l.genero)}</p>${l.autores?.rede_social?`<p>Contato do autor: ${esc(l.autores.rede_social)}</p>`:''}<p>${esc(l.sinopse)}</p><b>R$ ${Number(l.preco).toFixed(2).replace('.',',')}</b>${link(l.amostra_url,'📖 Ler amostra grátis')}${user&&user.id==l.autor_id?`<label>Amostra grátis (PDF com 2 a 3 páginas)<input type="file" accept=".pdf" onchange="enviarAmostra('${l.id}',this.files[0])"></label>`:''}${acao(l)}<button onclick="compartilhar('l-${l.id}')">Compartilhar</button>${user&&user.id==l.autor_id?`<label>Enviar ou trocar a capa<input type="file" accept="image/jpeg,image/png,image/webp" onchange="trocarCapa('${l.id}',this.files[0])"></label><button onclick="editar('${l.id}')">Editar sinopse e preço</button><button onclick="apagar('${l.id}')">Apagar este livro</button>`:''}</div>`).join('')||'<p>Ainda não há livros. Publique o primeiro.</p>';
   mostrar();return;
  }
  if(!user){
@@ -221,6 +221,19 @@ async function compartilhar(id){
  const text=`Veja "${titulo}" na Estante Livre:`;
  if(navigator.share){try{await navigator.share({title:titulo,text,url})}catch(e){}return}
  window.open('https://wa.me/?text='+encodeURIComponent(text+' '+url),'_blank','noopener');
+}
+async function enviarAmostra(id,f){
+ if(!f)return;
+ if(!f.name.toLowerCase().endsWith('.pdf')||f.size>5*1024*1024)return say('A amostra deve ser um PDF de até 5 MB.');
+ say('Enviando amostra…');
+ const {data:{user}}=await db.auth.getUser();
+ const caminho=`${user.id}/${Date.now()}.pdf`;
+ const {error}=await db.storage.from('amostras').upload(caminho,f,{contentType:'application/pdf'});
+ if(error)return say('Erro: '+error.message);
+ const amostra_url=db.storage.from('amostras').getPublicUrl(caminho).data.publicUrl;
+ const r=await db.from('livros').update({amostra_url}).eq('id',id);
+ if(r.error)return say('Erro: '+r.error.message);
+ await go('loja');say('Amostra salva.');
 }
 function termos(){
  say('');
