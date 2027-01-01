@@ -17,9 +17,32 @@ nav{display:flex;gap:6px;flex-wrap:wrap}nav button{flex:1;min-width:90px}
 input[type=checkbox]{width:auto}
 .capa{display:block;max-width:180px;width:100%;margin:0 0 10px;border-radius:6px}
 </style>
+<link href="https://fonts.googleapis.com/css2?family=Literata:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#1c2b25;--acc:#14523c;--on:#fff;--line:#e4dccb;--ouro:#f2bb3f}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1714;--card:#17241f;--ink:#f0ece2;--acc:#2f8f6a;--on:#fff;--line:#2c3d36}}
+h1,h2,h3{font-family:Literata,Georgia,serif}
+.topo{background:linear-gradient(150deg,#0f3d2e,#1f6b4f);color:#fff;border-radius:18px;padding:24px 16px 0;text-align:center;overflow:hidden}
+.topo h1{font-size:2.2rem;color:var(--ouro);margin:0}.topo p{margin:4px 0 14px}
+.lombadas{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:46px;border-bottom:6px solid #8a5a2b}
+.lombadas i{width:14px;border-radius:3px 3px 0 0;background:var(--c);height:var(--h)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0}
+nav button{min-width:0;padding:10px 4px;font-size:.9rem;border-radius:99px;background:var(--card);color:var(--ink);font-weight:700}
+nav button.ativo{background:var(--ouro);border-color:var(--ouro);color:#23180a}
+button{border-radius:12px;font-weight:700}
+input,textarea,select{border-radius:12px}
+.box{border-radius:18px;padding:18px;box-shadow:0 6px 18px #0000001a;text-align:center}
+.box h3{font-size:1.3rem}.box ul{text-align:left}
+.box>b{display:inline-block;background:var(--ouro);color:#23180a;border-radius:99px;padding:4px 16px;font-size:1.15rem;margin:6px 0}
+.box label{display:block;text-align:left}
+.box a{color:inherit;font-weight:700}
+.capa{max-width:230px;margin:0 auto 14px;border-radius:6px 12px 12px 6px;box-shadow:-6px 8px 18px #0005}
+button[onclick^="compartilhar"]{background:transparent;color:var(--ink);border:2px solid var(--acc)}
+button[onclick^="apagar"]{background:transparent;color:#d0473b;border:1px solid #d0473b}
+</style>
 </head>
 <body>
-<h1>Estante Livre</h1>
+<header class="topo"><h1>Estante Livre</h1><p>Histórias para ler e um lugar para publicar a sua</p><div class="lombadas" aria-hidden="true"><i style="--c:#f2bb3f;--h:34px"></i><i style="--c:#d95f5f;--h:42px"></i><i style="--c:#5aa9d6;--h:28px"></i><i style="--c:#e9e2d0;--h:38px"></i><i style="--c:#8fc98a;--h:44px"></i><i style="--c:#b98bd1;--h:30px"></i><i style="--c:#f08a4b;--h:40px"></i><i style="--c:#5aa9d6;--h:36px"></i><i style="--c:#f2bb3f;--h:26px"></i></div></header>
 <nav><button onclick="go('loja')">Loja</button><button onclick="musicas()">Músicas</button><button onclick="apps()">Apps</button><button onclick="go('publicar')">Publicar</button><button onclick="go('conta')">Conta</button></nav>
 <p id="msg" role="status"></p>
 <main id="v"></main>
@@ -252,6 +275,7 @@ function termos(){
  `<button onclick="go('loja')">Voltar</button></div>`;
  scrollTo(0,0);
 }
+document.querySelectorAll('nav button').forEach((b,i,t)=>{b.onfocus=()=>{t.forEach(x=>x.classList.remove('ativo'));b.classList.add('ativo')};b.addEventListener('click',b.onfocus);if(!i)b.classList.add('ativo')});
 db.auth.onAuthStateChange(e=>{if(e=='PASSWORD_RECOVERY')setTimeout(novaSenha)});
 recuperando?novaSenha():location.hash.startsWith('#m-')?musicas():go('loja');
 </script>
